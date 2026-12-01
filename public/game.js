@@ -2,7 +2,8 @@
 /* SPARK!E 董事长模拟 · 原型 v0.2
  * 纯前端,无依赖。双击 index.html 或用任意静态服务器打开。
  * 规则全部由代码计算,没有接任何 API。
- * 2027 四个季度达标后,进入可玩的 F'est Vie 开张季。 */
+ * 2027 四个季度达标后,进入可玩的 F'est Vie 开张季,
+ * 结算后如果还没把账花空,再玩开张后的第一周。 */
 
 const KEY = 'spark_ceo_v1';
 const FIXED = 5000;        // 每季固定支出:工位、软件、云算力、你自己的生活补贴
@@ -10,6 +11,7 @@ const ASSIST = 4000;       // 助理每季费用
 const BASE_TIME = 10;      // 每季基础时间点
 const GOAL = { cash: 40000, rep: 15, works: 4 };
 const FEST_TIME = 8;       // 开张季基础时间点。助理和换机加成照算
+const WEEK_TIME = 4;       // 开张后第一周。不再加助理和机器的时间
 const FEST_FEE = 1500;     // 开张季结算杂费
 const PRODUCT_COST = 800;
 const POPUP_COST = 3000;
@@ -41,7 +43,9 @@ function newState(mode) {
 const real = () => S.mode === 'real';
 const maxTime = () => BASE_TIME + (S.assistant ? 2 : 0) + (S.boost || 0);
 const festTime = () => FEST_TIME + (S.assistant ? 2 : 0) + (S.boost || 0);
-const inFest = () => !!(S && (S.phase === 'fest-start' || S.phase === 'fest-plan' || S.phase === 'fest-end'));
+const inWeek = () => !!(S && S.phase === 'fest-week');
+const inFest = () => !!(S && (S.phase === 'fest-start' || S.phase === 'fest-plan' || S.phase === 'fest-end' || S.phase === 'fest-week'));
+const timeCap = () => (inWeek() ? WEEK_TIME : inFest() ? festTime() : maxTime());
 const goalsMet = () => S.cash >= GOAL.cash && S.rep >= GOAL.rep && S.works >= GOAL.works;
 const useTime = (n) => { S.time = Math.max(0, S.time - n); };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } };
@@ -149,6 +153,10 @@ function drawScene() {
       r('#f7efe4', x, 29, 3, 5);
       r(cap, x, 28, 3, 2);
     });
+    if (S.fest && S.fest.listed) {
+      r('#f8d860', 52, 25, 6, 4);
+      r('#2a1840', 53, 26, 4, 1);
+    }
   }
 
   // assistant
@@ -222,10 +230,10 @@ function drawPortrait(kind) {
 function renderStats() {
   if (!S) return;
   const rows = [
-    ['日期', inFest() ? 'F\'est Vie' : `${S.year} 第${S.quarter}季`, ''],
+    ['日期', inWeek() ? '开张后' : inFest() ? 'F\'est Vie' : `${S.year} 第${S.quarter}季`, ''],
     ['现金', yen(S.cash), S.cash < 5000 ? 'warn' : ''],
     ['声誉', S.rep, ''],
-    ['时间', inFest() ? `${S.time} / ${festTime()}` : `${S.time} / ${maxTime()}`, ''],
+    ['时间', `${S.time} / ${timeCap()}`, ''],
     ['安全垫', yen(S.buffer), ''],
     ['作品', S.works, ''],
   ];
@@ -234,7 +242,10 @@ function renderStats() {
   else rows.push(['商单', S.gigs, '']);
   $('stats').innerHTML = rows.map(([a, b, c]) => `<div class="row ${c}"><span>${a}</span><b>${b}</b></div>`).join('');
 
-  if (inFest()) {
+  if (inWeek()) {
+    $('hint').textContent =
+      `开张后的第一周:只有 ${WEEK_TIME} 个时间点,助理和机器都不加。标价上架、接待来客,或给裴回信。三件做不完。`;
+  } else if (inFest()) {
     $('hint').textContent =
       `F'est Vie 开张季:做出单品、办一场快闪,或谈成联名,这条线就算开了。结算时扣杂费 ${yen(FEST_FEE)}。(${real() ? '真实' : '轻松'}模式)`;
   } else {
@@ -334,6 +345,13 @@ function updateCmds(on) {
     if (!on || !S) { b.disabled = true; return; }
     if (fest) {
       const f = S.fest || emptyFest();
+      if (inWeek()) {
+        if (c === 'gig') b.disabled = S.time < 2 || f.products < 1 || f.listed;
+        else if (c === 'work') b.disabled = S.time < 2 || f.visit !== 'none';
+        else if (c === 'apply') b.disabled = S.time < 1 || !!f.letter;
+        else b.disabled = false;
+        return;
+      }
       if (c === 'gig') b.disabled = S.time < 3 || S.cash < PRODUCT_COST;
       else if (c === 'work') b.disabled = S.time < 4 || S.cash < POPUP_COST || f.popups > 0;
       else if (c === 'apply') b.disabled = S.time < 2 || f.collab !== 'none';
@@ -370,6 +388,11 @@ const ICONS_FEST = {
   work:    ['...##...', '..####..', '.######.', '########', '##....##', '##....##', '##....##', '########'],
   apply:   ['##....##', '##....##', '##.#..##', '##.##.##', '##..#.##', '##....##', '##....##', '##....##'],
 };
+const ICONS_WEEK = {
+  gig:     ['########', '#......#', '#.##...#', '#......#', '#...##.#', '#......#', '########', '........'],
+  work:    ['...##...', '..#..#..', '..####..', '..#..#..', '..#..#..', '..#..#..', '..####..', '........'],
+  apply:   ['########', '##....##', '#.#..#.#', '#..##..#', '#......#', '#......#', '########', '........'],
+};
 const CMD_FACE = {
   year: {
     gig: ['接商单', '3 时间'],
@@ -383,15 +406,26 @@ const CMD_FACE = {
     apply: ['谈联名', '2 时间'],
     end: ['结束开张季', '进入结算'],
   },
+  week: {
+    gig: ['标价上架', '2 时间'],
+    work: ['接待来客', '2 时间'],
+    apply: ['给裴写信', '1 时间'],
+    end: ['结束这一周', '写下结局'],
+  },
 };
 function syncCmdFace() {
   const fest = inFest();
-  const face = fest ? CMD_FACE.fest : CMD_FACE.year;
+  const face = inWeek() ? CMD_FACE.week : fest ? CMD_FACE.fest : CMD_FACE.year;
   document.querySelectorAll('.cmd').forEach((b) => {
     const pair = face[b.dataset.cmd];
     if (!pair) return;
     let sub = pair[1];
-    if (fest && S && S.fest) {
+    if (inWeek() && S && S.fest) {
+      if (b.dataset.cmd === 'gig' && S.fest.products < 1) sub = '没有货';
+      if (b.dataset.cmd === 'gig' && S.fest.listed) sub = '已经上架';
+      if (b.dataset.cmd === 'work' && S.fest.visit !== 'none') sub = '已经接待';
+      if (b.dataset.cmd === 'apply' && S.fest.letter) sub = '信已寄出';
+    } else if (fest && S && S.fest) {
       if (b.dataset.cmd === 'work' && S.fest.popups > 0) sub = '本季已办';
       if (b.dataset.cmd === 'apply' && S.fest.collab !== 'none') sub = '本季已谈';
     }
@@ -403,7 +437,7 @@ function syncCmdFace() {
   drawIcons();
 }
 function drawIcons() {
-  const set = Object.assign({}, ICONS, inFest() ? ICONS_FEST : null);
+  const set = Object.assign({}, ICONS, inWeek() ? ICONS_WEEK : inFest() ? ICONS_FEST : null);
   document.querySelectorAll('.cmd').forEach((b) => {
     const rows = set[b.dataset.cmd];
     const holder = b.querySelector('.ico');
@@ -460,7 +494,10 @@ async function showLedger() {
     `待到账 ${yen(pend)}\n` +
     `每季固定支出 ${yen(fixed)}${interest ? `,另有利息 ${yen(interest)}` : ''}\n` +
     `商单 ${S.gigs} 个 · 自己的作品 ${S.works} 件 · 买断版权 ${S.soldIP} 次` +
-    (inFest() && S.fest ? `\nF'est Vie 单品 ${S.fest.products} 件 · 进账 ${yen(S.fest.sales)}` : ''));
+    (inFest() && S.fest
+      ? `\nF'est Vie 单品 ${S.fest.products} 件 · 进账 ${yen(S.fest.sales)}` +
+        (inWeek() ? `\n这一周:上架 ${S.fest.listed ? '已标价' : '还没有'} · 来客 ${S.fest.visit === 'none' ? '还没接待' : '接待过'}` : '')
+      : ''));
 }
 
 /* ====================================================== events */
@@ -693,7 +730,10 @@ const PRODUCT_TITLES = {
 };
 
 function emptyFest() {
-  return { products: 0, popups: 0, collab: 'none', stance: null, sales: 0, made: [], broke: false };
+  return {
+    products: 0, popups: 0, collab: 'none', stance: null, sales: 0, made: [], broke: false,
+    listed: false, visit: 'none', letter: null, weekSales: 0,
+  };
 }
 
 function beginFest() {
@@ -909,6 +949,236 @@ async function settleFest() {
   S.phase = 'fest-end';
 }
 
+function shelfUnit() {
+  const stance = S.fest.stance;
+  if (stance === 'pure') return 900;
+  if (stance === 'cash') return 2000;
+  return 1400;
+}
+
+function shelfPayout() {
+  const f = S.fest;
+  let pay = f.products * shelfUnit();
+  if (f.popups) pay += 1200;
+  if (f.collab === 'won') pay += 800;
+  return pay;
+}
+
+function weekVisitor() {
+  const f = S.fest;
+  if (f.collab === 'won') return 'brand';
+  if (f.collab === 'fail') return 'junior';
+  if (f.products > 0 && f.popups) return 'mall';
+  if (f.products > 0) return 'neighbor';
+  return 'passer';
+}
+
+async function openWeek() {
+  S.phase = 'fest-week';
+  S.time = WEEK_TIME;
+  save();
+  await say('buyer', '杂费结完了。牌子可以留在门上。', '买手 · 裴');
+  await say('buyer', '这一周我不帮你排期。把开张季留下的东西,变成能继续的生意。', '买手 · 裴');
+  const kept = (S.assistant || S.boost) ? '这一周不再加助理和机器的时间。' : '';
+  await say('narr', `${kept}标价上架要 2 点,接待来客要 2 点,给裴回信要 1 点。一共 ${WEEK_TIME} 点,三件里总有一件做不完。`);
+}
+
+async function doWeekList() {
+  useTime(2);
+  const pay = shelfPayout();
+  const repGain = S.fest.stance === 'pure' ? 2 : S.fest.stance === 'cash' ? 0 : 1;
+  S.cash += pay;
+  S.fest.sales += pay;
+  S.fest.weekSales += pay;
+  S.fest.listed = true;
+  S.rep += repGain;
+  S.log.push(`F'est Vie · 上架:卖出 ${yen(pay)}`);
+  const repText = repGain ? `,声誉 +${repGain}` : ',声誉没变';
+  await say('narr', `你给架子上的东西写了价签。这一周卖出 ${yen(pay)}${repText}。`);
+}
+
+async function noteVisit(code, line, logLine) {
+  S.fest.visit = code;
+  S.log.push(logLine);
+  await say('narr', line);
+}
+
+async function visitShelf(who, name, opener, unit) {
+  await say(who, opener, name);
+  const pay = unit + S.fest.products * 400;
+  const i = await choose(who, '对方看着架子上的东西。', [
+    { label: '按这个价钱卖', hint: `+${yen(pay)}` },
+    { label: '送给对方', hint: '声誉 +2,不收钱' },
+    { label: '约下周再来', hint: '先留一个联系方式' },
+  ], name);
+  if (i === 0) {
+    S.cash += pay;
+    S.fest.sales += pay;
+    S.fest.weekSales += pay;
+    const how = S.fest.listed ? `${name}看了价签,又定了一件` : `${name}从架子上拿走一件`;
+    await noteVisit('sold', `${how},付了 ${yen(pay)}。`, `F'est Vie · 来客:卖出 ${yen(pay)}`);
+  } else if (i === 1) {
+    S.rep += 2;
+    await noteVisit('gift', `你把一件东西递给了${name}。没有收钱。声誉 +2。`, 'F\'est Vie · 来客:送出一件');
+  } else {
+    await noteVisit('later', `${name}留下了联系方式。这周没有成交。`, 'F\'est Vie · 来客:约了下周');
+  }
+}
+
+async function visitBrand() {
+  await say('brand', '包装我看了。标志再大一号,渠道更好铺。', '联名品牌 · 编辑');
+  const i = await choose('brand', '开张这一周,包装要不要改?', [
+    { label: '标志加大', hint: '+¥2,500,声誉 -1' },
+    { label: '两个名字一样大', hint: '+¥800,声誉 +1' },
+    { label: '包装不改', hint: '声誉 +2,不加钱' },
+  ], '联名品牌 · 编辑');
+  if (i === 0) {
+    S.cash += 2500;
+    S.fest.sales += 2500;
+    S.fest.weekSales += 2500;
+    S.rep = Math.max(0, S.rep - 1);
+    await noteVisit('logo', '对方的标志大了一号。这周多进账 ¥2,500,声誉 -1。', 'F\'est Vie · 来客:标志加大');
+  } else if (i === 1) {
+    S.cash += 800;
+    S.fest.sales += 800;
+    S.fest.weekSales += 800;
+    S.rep += 1;
+    await noteVisit('share', '包装上两个名字一样大。进账 ¥800,声誉 +1。', 'F\'est Vie · 来客:名字并列');
+  } else {
+    S.rep += 2;
+    await noteVisit('refuse', '包装还是你原来的样子。没有多收钱。声誉 +2。', 'F\'est Vie · 来客:不改包装');
+  }
+}
+
+async function visitJunior() {
+  await say('brand', '上次样品我们退回去了。如果还有一件,我可以再看一眼。', '品牌助理');
+  const hasGoods = S.fest.products > 0;
+  const i = await choose('brand', '要再给一次样品吗?', [
+    { label: '再给一件样品', hint: hasGoods ? '约 45% 拿下一小单' : '架子上没有货' },
+    { label: '谢谢,先不做', hint: '声誉 +1' },
+  ], '品牌助理');
+  if (i === 1) {
+    S.rep += 1;
+    await noteVisit('quiet', '你谢过了对方。这一周不做联名。声誉 +1。', 'F\'est Vie · 来客:先不做');
+    return;
+  }
+  if (!hasGoods) {
+    await noteVisit('nosample', '你打开架子,里面是空的。对方点点头,走了。', 'F\'est Vie · 来客:没有样品');
+    return;
+  }
+  if (chance(0.45)) {
+    S.cash += 4000;
+    S.fest.sales += 4000;
+    S.fest.weekSales += 4000;
+    S.rep += 1;
+    await noteVisit('retry-won', '对方留下了一小单,¥4,000 到账。声誉 +1。(命中率约 45%)', 'F\'est Vie · 来客:小单谈成');
+  } else {
+    await noteVisit('retry-lost', '对方又看了一眼,还是说再等等。(命中率约 45%)', 'F\'est Vie · 来客:还是没谈成');
+  }
+}
+
+async function visitPasser() {
+  await say('friend', 'F\'est Vie 是咖啡馆吗?我找了半天菜单。', '路过的人');
+  const i = await choose('friend', '对方还站在门口。', [
+    { label: '解释这是做什么的', hint: '声誉 +1' },
+    { label: '请对方坐下聊聊', hint: '-¥200,声誉 +2', enabled: S.cash >= 200 },
+    { label: '指一下旁边的店', hint: '没有变化' },
+  ], '路过的人');
+  if (i === 0) {
+    S.rep += 1;
+    await noteVisit('explain', '你说这里做能放进家里的东西,不卖咖啡。声誉 +1。', 'F\'est Vie · 来客:解释了招牌');
+  } else if (i === 1) {
+    S.cash -= 200;
+    S.rep += 2;
+    await noteVisit('tea', '你花了 ¥200 请对方坐下来。对方记住了这个名字。声誉 +2。', 'F\'est Vie · 来客:坐下来聊了');
+  } else {
+    await noteVisit('point', '你往旁边指了指。对方道了谢,去找菜单了。', 'F\'est Vie · 来客:指了旁边');
+  }
+}
+
+async function doWeekVisit() {
+  useTime(2);
+  const kind = weekVisitor();
+  if (kind === 'brand') await visitBrand();
+  else if (kind === 'junior') await visitJunior();
+  else if (kind === 'mall') {
+    await visitShelf('client', '商场客人', '快闪那天我拿起来看过。这周还在卖吗?', 1200);
+  } else if (kind === 'neighbor') {
+    await visitShelf('friend', '邻居', '我住楼上。门口的新牌子是你的吗?', 600);
+  } else await visitPasser();
+}
+
+async function doWeekLetter() {
+  useTime(1);
+  const i = await choose('buyer', '裴不在屋里。信只有三句,寄出一句。', [
+    { label: '下一批只做我喜欢的', hint: '声誉 +1' },
+    { label: '照这一季的定调继续', hint: '不改方向' },
+    { label: '先把架子上的卖掉', hint: '先清库存' },
+  ], '买手 · 裴');
+  S.fest.letter = ['own', 'stay', 'sell'][i];
+  const follow = [
+    '你写下:下一批只做自己喜欢的。声誉 +1。',
+    '你写下:照这一季的定调继续。方向没改。',
+    '你写下:先把架子上的东西卖掉,再做下一批。',
+  ][i];
+  if (i === 0) S.rep += 1;
+  S.log.push(`F'est Vie · 给裴的信:${['只做自己喜欢的', '照定调继续', '先清库存'][i]}`);
+  await say('narr', follow);
+}
+
+async function weekPlan() {
+  for (;;) {
+    save();
+    if (S.time < 1) setPrompt('这一周的时间用完了。可以看看账本,或者写下结局。');
+    else setPrompt(`开张后的第一周,还有 ${S.time} 个时间点。\n标价上架 2 点 · 接待来客 2 点 · 给裴写信 1 点。`);
+    updateCmds(true);
+    const cmd = await waitCmd();
+    updateCmds(false);
+    if (cmd === 'ledger') { await showLedger(); continue; }
+    if (cmd === 'end') {
+      if (S.time >= 2) {
+        const i = await choose('narr', `还有 ${S.time} 个时间点没用。这一周现在就写下结局吗?`, [
+          { label: '结束这一周' },
+          { label: '再做一点' },
+        ]);
+        if (i === 1) continue;
+      }
+      return;
+    }
+    if (cmd === 'gig') await doWeekList();
+    else if (cmd === 'work') await doWeekVisit();
+    else if (cmd === 'apply') await doWeekLetter();
+  }
+}
+
+const VISIT_LINE = {
+  sold: '上门的人付了钱,把东西带走了',
+  gift: '你把一件东西送给了上门的人',
+  later: '你约上门的人下周再来',
+  logo: '联名包装上,对方的标志更大了',
+  share: '联名包装上,两个名字一样大',
+  refuse: '你没让对方改包装',
+  'retry-won': '上次没谈成的品牌,又拿了一小单',
+  'retry-lost': '你又递了一次样品,对方还是没要',
+  nosample: '架子是空的,对方没有再看样品',
+  quiet: '你谢过了上次的品牌,这一周不做联名',
+  explain: '有人以为这是咖啡馆,你解释了招牌',
+  tea: '你留上门的人坐了一会儿',
+  point: '有人找错了门,你指了旁边的店',
+};
+
+function weekSentence(f) {
+  const bits = [];
+  if (f.listed) bits.push('第一周把架子标了价');
+  if (VISIT_LINE[f.visit]) bits.push(VISIT_LINE[f.visit]);
+  if (f.letter === 'own') bits.push('给裴的信里写着,下一批只做自己喜欢的');
+  else if (f.letter === 'stay') bits.push('给裴的信里写着,照这一季的定调继续');
+  else if (f.letter === 'sell') bits.push('给裴的信里写着,先把架子上的东西卖掉');
+  if (!bits.length) return '开张后的第一周,你几乎没动。牌子还在门上。';
+  const money = f.weekSales ? `这一周进账 ${yen(f.weekSales)}。` : '';
+  return `${bits.join('。')}。${money}`;
+}
+
 function festCopy() {
   const f = S.fest || emptyFest();
   const stanceLine = {
@@ -922,10 +1192,13 @@ function festCopy() {
   if (f.collab === 'won') bits.push('联名合同落了笔');
   else if (f.collab === 'fail') bits.push('联名没有谈成');
   const done = bits.length ? `${bits.join('。')}。` : '';
+  const week = weekSentence(f);
   const collabLabel = f.collab === 'won' ? '谈成' : f.collab === 'fail' ? '没谈成' : '没谈';
+  const letterLabel = { own: '只做自己喜欢的', stay: '照定调继续', sell: '先清库存' }[f.letter] || '没写';
   const extra =
     '<h2>F\'est Vie</h2><p class="ok">生活美学部 · 已开张</p>' +
-    `<p class="sub">单品 ${f.products} 件 · 快闪 ${f.popups ? '办过' : '没办'} · 联名 ${collabLabel} · 开张季进账 ${yen(f.sales)}</p>`;
+    `<p class="sub">单品 ${f.products} 件 · 快闪 ${f.popups ? '办过' : '没办'} · 联名 ${collabLabel} · 进账 ${yen(f.sales)}</p>` +
+    (f.broke ? '' : `<p class="sub">开张后第一周:上架 ${f.listed ? '卖过' : '没有'} · 来客 ${f.visit === 'none' ? '没有' : '接待过'} · 给裴的信 ${letterLabel}</p>`);
   if (f.broke) {
     return {
       cls: 'bad',
@@ -934,21 +1207,22 @@ function festCopy() {
       extra,
     };
   }
+  const selling = f.listed || f.visit === 'sold' || f.visit === 'logo' || f.visit === 'share' || f.visit === 'retry-won';
   if (!f.made.length && !f.popups && f.collab !== 'won') {
     return {
       cls: 'ok',
       title: 'F\'est Vie 挂上了门',
-      body: `${stanceLine}开张季的时间你几乎没拿来做货。裴还是把部门的名字留在门上:货可以以后再做,线已经算开了。`,
+      body: `${stanceLine}开张季的时间你几乎没拿来做货。裴还是把部门的名字留在门上:货可以以后再做,线已经算开了。${week}`,
       extra,
     };
   }
   const full = f.products > 0 && f.popups > 0 && f.collab === 'won';
   return {
     cls: 'ok',
-    title: 'F\'est Vie 开张了',
+    title: selling ? 'F\'est Vie 卖出了第一批' : 'F\'est Vie 开张了',
     body: full
-      ? `${stanceLine}${done}单品、快闪、联名都落在这一季里。生活美学部不再是预告,SPARK!E 的下一条线开张了。`
-      : `${stanceLine}${done}生活美学部不再是预告。SPARK!E 的下一条线,现在开张了。`,
+      ? `${stanceLine}${done}${week}单品、快闪、联名都落在开张季里。生活美学部不再是预告。`
+      : `${stanceLine}${done}${week}生活美学部不再是预告。SPARK!E 的下一条线,现在开张了。`,
     extra,
   };
 }
@@ -972,9 +1246,10 @@ function hydrate(raw) {
   if (!Array.isArray(raw.pending)) raw.pending = [];
   if (!Array.isArray(raw.log)) raw.log = [];
   if (!Array.isArray(raw.seen)) raw.seen = [];
-  if (raw.phase === 'fest-start' || raw.phase === 'fest-plan' || raw.phase === 'fest-end') {
+  if (raw.phase === 'fest-start' || raw.phase === 'fest-plan' || raw.phase === 'fest-end' || raw.phase === 'fest-week') {
     raw.fest = Object.assign(emptyFest(), raw.fest || {});
     if (!Array.isArray(raw.fest.made)) raw.fest.made = [];
+    if (raw.fest.visit == null) raw.fest.visit = 'none';
   }
   return raw;
 }
@@ -1037,7 +1312,7 @@ function showTitle() {
   try { hasSave = !!localStorage.getItem(KEY); } catch (e) { /* ignore */ }
   overlay(
     '<h1>SPARK!E</h1><p class="sub">董事长模拟 · 原型 v0.2</p>' +
-    '<p>你是一家刚起步的数字艺术工作室的老板:一个人、几万块钱、一堆想法。<br>一年四个季度。每个季度先遇到一件事,再安排时间。<br>现金、声誉和作品都达标,年底就能开张 F\'est Vie。</p>' +
+    '<p>你是一家刚起步的数字艺术工作室的老板:一个人、几万块钱、一堆想法。<br>一年四个季度。每个季度先遇到一件事,再安排时间。<br>现金、声誉和作品都达标,年底就能开张 F\'est Vie,并玩开张后的第一周。</p>' +
     '<h2>难度</h2>' +
     `<button class="big ${pickedMode === 'easy' ? 'sel' : ''}" data-mode="easy">轻松</button>` +
     `<button class="big ${pickedMode === 'real' ? 'sel' : ''}" data-mode="real">真实</button>` +
@@ -1073,14 +1348,27 @@ $('overlay').addEventListener('click', (e) => {
 });
 
 async function run(resume) {
-  let skipStart = resume && (S.phase === 'plan' || S.phase === 'fest-plan');
+  let skipStart = resume && (S.phase === 'plan' || S.phase === 'fest-plan' || S.phase === 'fest-week');
   for (;;) {
     if (S.phase === 'fest-end') { await finish('fest'); return; }
+    if (S.phase === 'fest-week') {
+      if (!skipStart) await openWeek();
+      skipStart = false;
+      await weekPlan();
+      await finish('fest');
+      return;
+    }
     if (S.phase === 'fest-start' || S.phase === 'fest-plan') {
       if (!skipStart) await startFest();
       skipStart = false;
       await festPlan();
       await settleFest();
+      if (S.fest && S.fest.broke) {
+        await finish('fest');
+        return;
+      }
+      await openWeek();
+      await weekPlan();
       await finish('fest');
       return;
     }
