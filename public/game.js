@@ -3,7 +3,7 @@
  * 纯前端,无依赖。双击 index.html 或用任意静态服务器打开。
  * 规则全部由代码计算,没有接任何 API。
  * 2027 四个季度达标后,进入可玩的 F'est Vie 开张季,
- * 结算后如果还没把账花空,再玩开张后的第一周。 */
+ * 结算后如果还没把账花空,再玩开张后的第一周,然后是第一个月末。 */
 
 const KEY = 'spark_ceo_v1';
 const FIXED = 5000;        // 每季固定支出:工位、软件、云算力、你自己的生活补贴
@@ -12,9 +12,13 @@ const BASE_TIME = 10;      // 每季基础时间点
 const GOAL = { cash: 40000, rep: 15, works: 4 };
 const FEST_TIME = 8;       // 开张季基础时间点。助理和换机加成照算
 const WEEK_TIME = 4;       // 开张后第一周。不再加助理和机器的时间
+const MONTH_TIME = 5;      // 第一个月末。两件 3 点的事做不完
 const FEST_FEE = 1500;     // 开张季结算杂费
+const MONTH_RENT = 800;    // 月末场地尾款
 const PRODUCT_COST = 800;
 const POPUP_COST = 3000;
+const RESTOCK_COST = 600;
+const PHOTO_COST = 200;
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -44,8 +48,12 @@ const real = () => S.mode === 'real';
 const maxTime = () => BASE_TIME + (S.assistant ? 2 : 0) + (S.boost || 0);
 const festTime = () => FEST_TIME + (S.assistant ? 2 : 0) + (S.boost || 0);
 const inWeek = () => !!(S && S.phase === 'fest-week');
-const inFest = () => !!(S && (S.phase === 'fest-start' || S.phase === 'fest-plan' || S.phase === 'fest-end' || S.phase === 'fest-week'));
-const timeCap = () => (inWeek() ? WEEK_TIME : inFest() ? festTime() : maxTime());
+const inMonth = () => !!(S && S.phase === 'fest-month');
+const inFest = () => !!(S && (
+  S.phase === 'fest-start' || S.phase === 'fest-plan' || S.phase === 'fest-end' ||
+  S.phase === 'fest-week' || S.phase === 'fest-month'
+));
+const timeCap = () => (inMonth() ? MONTH_TIME : inWeek() ? WEEK_TIME : inFest() ? festTime() : maxTime());
 const goalsMet = () => S.cash >= GOAL.cash && S.rep >= GOAL.rep && S.works >= GOAL.works;
 const useTime = (n) => { S.time = Math.max(0, S.time - n); };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } };
@@ -157,6 +165,14 @@ function drawScene() {
       r('#f8d860', 52, 25, 6, 4);
       r('#2a1840', 53, 26, 4, 1);
     }
+    if (S.fest && S.fest.monthMade && S.fest.monthMade.length) {
+      r('#f7efe4', 46, 30, 4, 4);
+      r('#c45a58', 46, 29, 4, 2);
+    }
+    if (S.fest && S.fest.monthPhotos) {
+      r('#ffffff', 74, 31, 6, 4);
+      r('#58c8e8', 75, 32, 4, 2);
+    }
   }
 
   // assistant
@@ -230,7 +246,7 @@ function drawPortrait(kind) {
 function renderStats() {
   if (!S) return;
   const rows = [
-    ['日期', inWeek() ? '开张后' : inFest() ? 'F\'est Vie' : `${S.year} 第${S.quarter}季`, ''],
+    ['日期', inMonth() ? '月末' : inWeek() ? '开张后' : inFest() ? 'F\'est Vie' : `${S.year} 第${S.quarter}季`, ''],
     ['现金', yen(S.cash), S.cash < 5000 ? 'warn' : ''],
     ['声誉', S.rep, ''],
     ['时间', `${S.time} / ${timeCap()}`, ''],
@@ -242,7 +258,12 @@ function renderStats() {
   else rows.push(['商单', S.gigs, '']);
   $('stats').innerHTML = rows.map(([a, b, c]) => `<div class="row ${c}"><span>${a}</span><b>${b}</b></div>`).join('');
 
-  if (inWeek()) {
+  if (inMonth()) {
+    const aim = (S.fest && S.fest.aim) || 'stay';
+    const dir = { own: '只做自己喜欢的', stay: '照定调继续', sell: '先把货推出去' }[aim];
+    $('hint').textContent =
+      `第一个月末:${dir}。做一件或补货 3 点,给人看 3 点,拍照 2 点。两件 3 点的做不完。月末尾款 ${yen(MONTH_RENT)}。`;
+  } else if (inWeek()) {
     $('hint').textContent =
       `开张后的第一周:只有 ${WEEK_TIME} 个时间点,助理和机器都不加。标价上架、接待来客,或给裴回信。三件做不完。`;
   } else if (inFest()) {
@@ -345,6 +366,13 @@ function updateCmds(on) {
     if (!on || !S) { b.disabled = true; return; }
     if (fest) {
       const f = S.fest || emptyFest();
+      if (inMonth()) {
+        if (c === 'gig') b.disabled = S.time < 3 || S.cash < makeCost() || (f.monthMade && f.monthMade.length > 0);
+        else if (c === 'work') b.disabled = S.time < 3 || S.cash < showCost() || f.monthShows > 0;
+        else if (c === 'apply') b.disabled = S.time < 2 || S.cash < PHOTO_COST || f.monthPhotos;
+        else b.disabled = false;
+        return;
+      }
       if (inWeek()) {
         if (c === 'gig') b.disabled = S.time < 2 || f.products < 1 || f.listed;
         else if (c === 'work') b.disabled = S.time < 2 || f.visit !== 'none';
@@ -393,6 +421,11 @@ const ICONS_WEEK = {
   work:    ['...##...', '..#..#..', '..####..', '..#..#..', '..#..#..', '..#..#..', '..####..', '........'],
   apply:   ['########', '##....##', '#.#..#.#', '#..##..#', '#......#', '#......#', '########', '........'],
 };
+const ICONS_MONTH = {
+  gig:     ['..####..', '.#....#.', '#......#', '#......#', '#......#', '.#....#.', '..####..', '........'],
+  work:    ['...##...', '..#..#..', '..####..', '...##...', '..#..#..', '..#..#..', '..####..', '........'],
+  apply:   ['..####..', '.#....#.', '#.####.#', '#.#..#.#', '#.####.#', '.#....#.', '..####..', '........'],
+};
 const CMD_FACE = {
   year: {
     gig: ['接商单', '3 时间'],
@@ -410,17 +443,35 @@ const CMD_FACE = {
     gig: ['标价上架', '2 时间'],
     work: ['接待来客', '2 时间'],
     apply: ['给裴写信', '1 时间'],
-    end: ['结束这一周', '写下结局'],
+    end: ['结束这一周', '去到月末'],
+  },
+  month: {
+    gig: ['做下一批', '3 时间'],
+    work: ['给人看', '3 时间'],
+    apply: ['拍一组照片', '2 时间'],
+    end: ['结束这个月', '写下结局'],
   },
 };
 function syncCmdFace() {
   const fest = inFest();
-  const face = inWeek() ? CMD_FACE.week : fest ? CMD_FACE.fest : CMD_FACE.year;
+  const face = inMonth() ? CMD_FACE.month : inWeek() ? CMD_FACE.week : fest ? CMD_FACE.fest : CMD_FACE.year;
   document.querySelectorAll('.cmd').forEach((b) => {
     const pair = face[b.dataset.cmd];
     if (!pair) return;
     let sub = pair[1];
-    if (inWeek() && S && S.fest) {
+    let label = pair[0];
+    if (inMonth() && S && S.fest) {
+      const aim = S.fest.aim || 'stay';
+      if (b.dataset.cmd === 'gig') {
+        label = { own: '做自己喜欢的', stay: '按定调做一件', sell: '补一批能卖的' }[aim];
+        sub = (S.fest.monthMade && S.fest.monthMade.length) ? '这批做过了' : `材料 ${yen(makeCost())}`;
+      } else if (b.dataset.cmd === 'work') {
+        label = { own: '请人来看', stay: '周末摆半天', sell: '清一批库存' }[aim];
+        sub = S.fest.monthShows > 0 ? '已经看过' : (showCost() ? `场地 ${yen(showCost())}` : '不另收费');
+      } else if (b.dataset.cmd === 'apply') {
+        sub = S.fest.monthPhotos ? '已经拍过' : `花费 ${yen(PHOTO_COST)}`;
+      }
+    } else if (inWeek() && S && S.fest) {
       if (b.dataset.cmd === 'gig' && S.fest.products < 1) sub = '没有货';
       if (b.dataset.cmd === 'gig' && S.fest.listed) sub = '已经上架';
       if (b.dataset.cmd === 'work' && S.fest.visit !== 'none') sub = '已经接待';
@@ -431,13 +482,13 @@ function syncCmdFace() {
     }
     const lb = b.querySelector('.lb');
     const subEl = b.querySelector('.sub');
-    if (lb) lb.textContent = pair[0];
+    if (lb) lb.textContent = label;
     if (subEl) subEl.textContent = sub;
   });
   drawIcons();
 }
 function drawIcons() {
-  const set = Object.assign({}, ICONS, inWeek() ? ICONS_WEEK : inFest() ? ICONS_FEST : null);
+  const set = Object.assign({}, ICONS, inMonth() ? ICONS_MONTH : inWeek() ? ICONS_WEEK : inFest() ? ICONS_FEST : null);
   document.querySelectorAll('.cmd').forEach((b) => {
     const rows = set[b.dataset.cmd];
     const holder = b.querySelector('.ico');
@@ -496,7 +547,8 @@ async function showLedger() {
     `商单 ${S.gigs} 个 · 自己的作品 ${S.works} 件 · 买断版权 ${S.soldIP} 次` +
     (inFest() && S.fest
       ? `\nF'est Vie 单品 ${S.fest.products} 件 · 进账 ${yen(S.fest.sales)}` +
-        (inWeek() ? `\n这一周:上架 ${S.fest.listed ? '已标价' : '还没有'} · 来客 ${S.fest.visit === 'none' ? '还没接待' : '接待过'}` : '')
+        (inWeek() ? `\n这一周:上架 ${S.fest.listed ? '已标价' : '还没有'} · 来客 ${S.fest.visit === 'none' ? '还没接待' : '接待过'}` : '') +
+        (inMonth() ? `\n这个月:${{ own: '只做自己喜欢的', stay: '照定调继续', sell: '先推货' }[S.fest.aim] || ''} · 新做 ${S.fest.monthMade.length} · 给人看 ${S.fest.monthShows ? '有' : '还没有'}` : '')
       : ''));
 }
 
@@ -731,8 +783,10 @@ const PRODUCT_TITLES = {
 
 function emptyFest() {
   return {
-    products: 0, popups: 0, collab: 'none', stance: null, sales: 0, made: [], broke: false,
+    products: 0, popups: 0, collab: 'none', stance: null, sales: 0, made: [], broke: false, brokeAt: null,
     listed: false, visit: 'none', letter: null, weekSales: 0,
+    aim: null, aimFrom: null, monthMade: [], monthShows: 0, monthShownGoods: false,
+    monthPhotos: false, photosFirst: false, monthSales: 0,
   };
 }
 
@@ -1129,7 +1183,7 @@ async function doWeekLetter() {
 async function weekPlan() {
   for (;;) {
     save();
-    if (S.time < 1) setPrompt('这一周的时间用完了。可以看看账本,或者写下结局。');
+    if (S.time < 1) setPrompt('这一周的时间用完了。可以看看账本,或者去到月末。');
     else setPrompt(`开张后的第一周,还有 ${S.time} 个时间点。\n标价上架 2 点 · 接待来客 2 点 · 给裴写信 1 点。`);
     updateCmds(true);
     const cmd = await waitCmd();
@@ -1137,8 +1191,8 @@ async function weekPlan() {
     if (cmd === 'ledger') { await showLedger(); continue; }
     if (cmd === 'end') {
       if (S.time >= 2) {
-        const i = await choose('narr', `还有 ${S.time} 个时间点没用。这一周现在就写下结局吗?`, [
-          { label: '结束这一周' },
+        const i = await choose('narr', `还有 ${S.time} 个时间点没用。这一周现在就收,去到月末吗?`, [
+          { label: '去到月末' },
           { label: '再做一点' },
         ]);
         if (i === 1) continue;
@@ -1167,6 +1221,254 @@ const VISIT_LINE = {
   point: '有人找错了门,你指了旁边的店',
 };
 
+function makeCost() {
+  return S.fest.aim === 'sell' ? RESTOCK_COST : PRODUCT_COST;
+}
+
+function showCost() {
+  const aim = S.fest.aim;
+  if (aim === 'own') return 0;
+  if (aim === 'sell') return 400;
+  return 600;
+}
+
+const MONTH_TITLES = {
+  own: ['手感釉小碟', '只做一只的木勺', '窗光布样'],
+  stay: {
+    pure: ['另一块变色玻璃', '第二版窗边画', '更深的亚麻'],
+    steady: ['同一支香的补充', '第二只编号杯', '另一枚门把铃'],
+    cash: ['同一组蜡烛', '同样图案的袋子', '加印的明信片'],
+  },
+  sell: ['补货的三支蜡烛', '好卖的那只袋子', '价签旁的小套装'],
+};
+
+function resolveAim(f) {
+  if (f.letter) return { aim: f.letter, from: 'letter' };
+  const aim = f.stance === 'pure' ? 'own' : f.stance === 'cash' ? 'sell' : 'stay';
+  return { aim, from: 'pei' };
+}
+
+function takeMonthTitle() {
+  const f = S.fest;
+  if (f.aim === 'sell' && f.made.length) {
+    const base = f.made.find((t) => !String(t).startsWith('补货 · ')) || f.made[0];
+    return `补货 · ${base}`;
+  }
+  if (f.aim === 'stay') return pick(MONTH_TITLES.stay[f.stance] || MONTH_TITLES.stay.steady);
+  if (f.aim === 'own') return pick(MONTH_TITLES.own);
+  return pick(MONTH_TITLES.sell);
+}
+
+function showPay() {
+  const f = S.fest;
+  const bonus = f.photosFirst ? 1 : 0;
+  if (f.aim === 'own') {
+    if (f.products < 1) return 0;
+    return 500 + f.products * 200 + bonus * 400;
+  }
+  if (f.aim === 'sell') {
+    if (f.products < 1) return 200;
+    return 700 + f.products * 450 + bonus * 700;
+  }
+  if (f.products < 1) return 300 + bonus * 200;
+  return 900 + f.products * 250 + bonus * 500;
+}
+
+async function openMonth() {
+  const f = S.fest;
+  if (!f.aim) {
+    const resolved = resolveAim(f);
+    f.aim = resolved.aim;
+    f.aimFrom = resolved.from;
+  }
+  S.phase = 'fest-month';
+  S.time = MONTH_TIME;
+  save();
+  const fromPei = f.aimFrom === 'pei';
+  const lines = {
+    own: fromPei
+      ? ['你没写信。我按你开张时的脾气写了一句。', '下一批还是只做你喜欢的。卖得慢没关系。']
+      : ['信收到了。下一批只做你喜欢的。', '卖得慢没关系。别做成货架上随便的一件。'],
+    stay: fromPei
+      ? ['你没写信。我替你把这个月定下来了。', '照现在的定调,做到这个月末。']
+      : ['信收到了。照这一季的定调继续。', '好看的留下,卖得动的也留下。我月末来看一次。'],
+    sell: fromPei
+      ? ['你没写信。那我按回款来排。', '这个月末先把能卖的推出去。']
+      : ['信收到了。先把架子上的卖掉。', '这个月末适合清一批,不适合再开一条新的。'],
+  }[f.aim];
+  await say('buyer', lines[0], '买手 · 裴');
+  await say('buyer', lines[1], '买手 · 裴');
+  if (f.aim === 'sell' && f.products < 1) {
+    await say('buyer', '架子上本来就没有多少货。要清,得先有东西。', '买手 · 裴');
+  } else if (f.aim === 'sell' && f.listed) {
+    await say('buyer', '价签已经写过了。月末再推一次,给没赶上的人。', '买手 · 裴');
+  }
+  const kept = (S.assistant || S.boost) ? '助理和机器这个月也不加。' : '';
+  await say('narr', `${kept}第一个月末有 ${MONTH_TIME} 个时间点。做一件要 3 点,给人看要 3 点,拍照要 2 点。两件 3 点的做不完。月末还有一笔场地尾款 ${yen(MONTH_RENT)}。`);
+  const aimName = { own: '只做自己喜欢的', stay: '照定调继续', sell: '先清库存' }[f.aim];
+  S.log.push(`F'est Vie · 月末方向:${aimName}(${fromPei ? '裴替你定的' : '按信'})`);
+}
+
+async function doMonthMake() {
+  useTime(3);
+  const cost = makeCost();
+  S.cash -= cost;
+  const title = takeMonthTitle();
+  const aim = S.fest.aim;
+  S.fest.monthMade.push(title);
+  S.fest.made.push(title);
+  S.fest.products++;
+  const repGain = aim === 'own' ? 2 : aim === 'sell' ? 0 : 1;
+  const saleP = aim === 'own' ? 0.35 : aim === 'sell' ? 0.85 : 0.6;
+  const sale = aim === 'own' ? 1600 : aim === 'sell' ? 3200 : 2400;
+  S.rep += repGain;
+  let sold = false;
+  if (chance(saleP)) {
+    sold = true;
+    S.cash += sale;
+    S.fest.sales += sale;
+    S.fest.monthSales += sale;
+  }
+  S.log.push(`F'est Vie · 月末新做:「${title}」`);
+  const repText = repGain ? `,声誉 +${repGain}` : ',声誉没变';
+  const kind = aim === 'sell' ? '补了一批能卖的' : aim === 'own' ? '做了自己喜欢的一件' : '按这一季的定调做了一件';
+  if (sold) {
+    await say('narr', `你${kind}:「${title}」。材料 ${yen(cost)},当天卖掉,收回 ${yen(sale)}${repText}。(卖掉的概率约 ${Math.round(saleP * 100)}%)`);
+  } else {
+    await say('narr', `你${kind}:「${title}」。材料 ${yen(cost)}。先留在屋里${repText}。(卖掉的概率约 ${Math.round(saleP * 100)}%)`);
+  }
+}
+
+async function doMonthShow() {
+  useTime(3);
+  const cost = showCost();
+  if (cost) S.cash -= cost;
+  const f = S.fest;
+  const pay = showPay();
+  f.monthShows = 1;
+  f.monthShownGoods = f.products > 0;
+  const fee = cost ? `场地 ${yen(cost)}。` : '';
+  if (f.aim === 'own' && !f.monthShownGoods) {
+    S.rep += 1;
+    S.log.push('F\'est Vie · 月末给人看:屋里是空的');
+    await say('narr', `${fee}你请了人来,屋里没有东西可看。人坐了一会儿就走了。声誉 +1。`);
+    return;
+  }
+  if (f.aim === 'own') S.rep += 2;
+  else if (f.aim === 'stay') S.rep += 1;
+  if (pay) {
+    f.sales += pay;
+    f.monthSales += pay;
+  }
+  const photoNote = f.photosFirst ? '有人是看着照片来的。' : '';
+  let how;
+  if (f.aim === 'own') how = '人在屋里把东西拿起来看。';
+  else if (f.aim === 'sell') how = f.monthShownGoods ? '你把库存又推了一次。' : '你去清库存,架子上几乎是空的。';
+  else how = f.monthShownGoods ? '周末把东西摆出来半天。' : '周末摆了半天,货不多。';
+  S.log.push(`F'est Vie · 月末给人看:${pay ? yen(pay) : '没有进账'}`);
+  if (pay && real() && f.aim !== 'own' && chance(0.3)) {
+    S.pending.push({ amount: pay, label: 'F\'est Vie 月末' });
+    await say('narr', `${fee}${how}${photoNote}这笔 ${yen(pay)} 要到这个月末才进账。`);
+    return;
+  }
+  if (pay) S.cash += pay;
+  const got = pay ? `进账 ${yen(pay)}。` : '没有进账。';
+  const repBit = f.aim === 'own' ? '声誉 +2。' : f.aim === 'stay' ? '声誉 +1。' : '';
+  await say('narr', `${fee}${how}${photoNote}${got}${repBit}`);
+}
+
+async function doMonthPhoto() {
+  useTime(2);
+  S.cash -= PHOTO_COST;
+  const f = S.fest;
+  f.monthPhotos = true;
+  const after = f.monthShows > 0;
+  if (!after) f.photosFirst = true;
+  let trickle = 0;
+  let repGain = 0;
+  if (f.aim === 'own') {
+    repGain = 2;
+    if (after) trickle = 400;
+  } else if (f.aim === 'sell') {
+    repGain = 0;
+    if (after) trickle = 1200;
+  } else {
+    repGain = 1;
+    if (after) trickle = 700;
+  }
+  S.rep += repGain;
+  if (trickle) {
+    S.cash += trickle;
+    f.sales += trickle;
+    f.monthSales += trickle;
+  }
+  S.log.push('F\'est Vie · 月末照片');
+  const repText = repGain ? `声誉 +${repGain}。` : '声誉没变。';
+  if (!after) {
+    const focus = f.aim === 'sell' ? '价签也拍进去了。' : f.aim === 'own' ? '拍的是东西本身,没有拍价签。' : '照片里有东西,也有一个小小的价钱。';
+    await say('narr', `你花 ${yen(PHOTO_COST)} 拍了一组。${focus}先发出去。${repText}等人来看的时候,会有人带着照片来。`);
+    return;
+  }
+  const late = trickle ? `看过的人又转了一圈,收回 ${yen(trickle)}。` : '看过的人没有再因为照片回来。';
+  await say('narr', `照片是给人看过之后才拍的。花了 ${yen(PHOTO_COST)}。${late}${repText}`);
+}
+
+async function monthPlan() {
+  for (;;) {
+    save();
+    const aim = { own: '只做自己喜欢的', stay: '照定调继续', sell: '先把货推出去' }[S.fest.aim] || '';
+    if (S.time < 2) setPrompt(`第一个月末的时间用完了。方向是${aim}。可以看看账本,或者写下结局。`);
+    else setPrompt(`第一个月末,还有 ${S.time} 个时间点。方向:${aim}。\n做一件或补货 3 点 · 给人看 3 点 · 拍照 2 点。`);
+    updateCmds(true);
+    const cmd = await waitCmd();
+    updateCmds(false);
+    if (cmd === 'ledger') { await showLedger(); continue; }
+    if (cmd === 'end') {
+      if (S.time >= 2) {
+        const i = await choose('narr', `还有 ${S.time} 个时间点没用。这个月现在就写下结局吗?`, [
+          { label: '结束这个月' },
+          { label: '再做一点' },
+        ]);
+        if (i === 1) continue;
+      }
+      return;
+    }
+    if (cmd === 'gig') await doMonthMake();
+    else if (cmd === 'work') await doMonthShow();
+    else if (cmd === 'apply') await doMonthPhoto();
+  }
+}
+
+async function settleMonth() {
+  if (S.pending.length) {
+    const total = S.pending.reduce((a, p) => a + p.amount, 0);
+    const names = S.pending.map((p) => p.label).join('、');
+    S.pending = [];
+    S.cash += total;
+    await say('narr', `月末拖着的款项到账了:${names},共 ${yen(total)}。`);
+  }
+  S.cash -= MONTH_RENT;
+  await say('narr', `第一个月末结算。场地尾款 ${yen(MONTH_RENT)}。现金剩余 ${yen(S.cash)}。`);
+  if (S.cash < 0) {
+    if (real()) {
+      const take = Math.min(S.buffer, -S.cash);
+      S.buffer -= take;
+      S.cash += take;
+      if (take > 0) await say('narr', `账上的钱不够,你动用了个人安全垫 ${yen(take)}。安全垫剩余 ${yen(S.buffer)}。`);
+      if (S.cash < 0) {
+        S.fest.broke = true;
+        S.fest.brokeAt = 'month';
+        await say('narr', '安全垫也用完了。F\'est Vie 的牌子还在,账上是空的。');
+      }
+    } else {
+      const gap = -S.cash;
+      S.cash = 0;
+      await say('narr', `(轻松模式)现金见底了,有人悄悄补上了 ${yen(gap)} 的缺口。`);
+    }
+  }
+  S.phase = 'fest-end';
+}
+
 function weekSentence(f) {
   const bits = [];
   if (f.listed) bits.push('第一周把架子标了价');
@@ -1177,6 +1479,32 @@ function weekSentence(f) {
   if (!bits.length) return '开张后的第一周,你几乎没动。牌子还在门上。';
   const money = f.weekSales ? `这一周进账 ${yen(f.weekSales)}。` : '';
   return `${bits.join('。')}。${money}`;
+}
+
+function monthSentence(f) {
+  if (!f.aim) return '';
+  const fromPei = f.aimFrom === 'pei';
+  const open = fromPei ? '你没写信,裴替你定了这个月。' : '裴回了信。';
+  const aimLine = {
+    own: fromPei ? '她让下一批只做你喜欢的。' : '她同意下一批只做你喜欢的。',
+    stay: fromPei ? '她让这个月照定调继续。' : '她同意照这一季的定调继续。',
+    sell: fromPei ? '她让这个月先把货推出去。' : '她同意先把架子上的东西卖掉。',
+  }[f.aim] || '';
+  const bits = [];
+  if (f.monthMade.length) bits.push(`月末做了${f.monthMade.map((t) => `「${t}」`).join('、')}`);
+  if (f.monthShows) {
+    if (f.aim === 'own') bits.push(f.monthShownGoods ? '你请人来屋里看了东西' : '你请了人,屋里没有东西可看');
+    else if (f.aim === 'sell') bits.push(f.monthShownGoods ? '你又清了一次库存' : '你去清库存,架子是空的');
+    else bits.push(f.monthShownGoods ? '周末把东西摆出来给人看' : '周末摆了半天,货不多');
+  }
+  if (f.monthPhotos) bits.push(f.photosFirst ? '照片是先发出去的' : '照片是给人看过之后才拍的');
+  const did = f.aim === 'sell' ? (f.monthShows && f.monthShownGoods) : f.monthMade.length > 0;
+  const follow = did
+    ? (fromPei ? '这个月末按裴写的做了。' : '这个月末按信里写的做了。')
+    : (fromPei ? '裴写的方向,这个月末没有照做。' : '信里写的方向,这个月末没有照做。');
+  const money = f.monthSales ? `月末进账 ${yen(f.monthSales)}。` : '';
+  const made = bits.length ? `${bits.join('。')}。` : '';
+  return `${open}${aimLine}${made}${follow}${money}`;
 }
 
 function festCopy() {
@@ -1193,21 +1521,32 @@ function festCopy() {
   else if (f.collab === 'fail') bits.push('联名没有谈成');
   const done = bits.length ? `${bits.join('。')}。` : '';
   const week = weekSentence(f);
+  const month = monthSentence(f);
   const collabLabel = f.collab === 'won' ? '谈成' : f.collab === 'fail' ? '没谈成' : '没谈';
   const letterLabel = { own: '只做自己喜欢的', stay: '照定调继续', sell: '先清库存' }[f.letter] || '没写';
+  const aimLabel = { own: '只做自己喜欢的', stay: '照定调继续', sell: '先清库存' }[f.aim] || '';
+  const playedMonth = !!f.aim;
+  const hideWeek = f.broke && f.brokeAt !== 'month';
   const extra =
     '<h2>F\'est Vie</h2><p class="ok">生活美学部 · 已开张</p>' +
     `<p class="sub">单品 ${f.products} 件 · 快闪 ${f.popups ? '办过' : '没办'} · 联名 ${collabLabel} · 进账 ${yen(f.sales)}</p>` +
-    (f.broke ? '' : `<p class="sub">开张后第一周:上架 ${f.listed ? '卖过' : '没有'} · 来客 ${f.visit === 'none' ? '没有' : '接待过'} · 给裴的信 ${letterLabel}</p>`);
+    (hideWeek ? '' : `<p class="sub">开张后第一周:上架 ${f.listed ? '卖过' : '没有'} · 来客 ${f.visit === 'none' ? '没有' : '接待过'} · 给裴的信 ${letterLabel}</p>`) +
+    (playedMonth ? `<p class="sub">第一个月末:${aimLabel}${f.aimFrom === 'pei' ? '(裴定的)' : '(按信)'} · 新做 ${f.monthMade.length} · 给人看 ${f.monthShows ? '有' : '没有'} · 照片 ${f.monthPhotos ? '拍了' : '没拍'} · 月末进账 ${yen(f.monthSales)}</p>` : '');
   if (f.broke) {
+    const body = f.brokeAt === 'month'
+      ? `${stanceLine}${done}${week}${month}月末的场地尾款把现金和安全垫都花完了。线是开了,下一步得先把账补上。`
+      : `${stanceLine}F'est Vie 已经挂上门,可开张季把现金和安全垫都花完了。${done}线是开了,下一步得先把账补上。`;
+    return { cls: 'bad', title: '牌子在,现金空了', body, extra };
+  }
+  const selling = f.listed || f.visit === 'sold' || f.visit === 'logo' || f.visit === 'share' || f.visit === 'retry-won';
+  if (playedMonth) {
     return {
-      cls: 'bad',
-      title: '牌子在,现金空了',
-      body: `${stanceLine}F'est Vie 已经挂上门,可开张季把现金和安全垫都花完了。${done}线是开了,下一步得先把账补上。`,
+      cls: 'ok',
+      title: 'F\'est Vie 过了第一个月',
+      body: `${stanceLine}${done}${week}${month}生活美学部过完了第一个月。`,
       extra,
     };
   }
-  const selling = f.listed || f.visit === 'sold' || f.visit === 'logo' || f.visit === 'share' || f.visit === 'retry-won';
   if (!f.made.length && !f.popups && f.collab !== 'won') {
     return {
       cls: 'ok',
@@ -1246,10 +1585,16 @@ function hydrate(raw) {
   if (!Array.isArray(raw.pending)) raw.pending = [];
   if (!Array.isArray(raw.log)) raw.log = [];
   if (!Array.isArray(raw.seen)) raw.seen = [];
-  if (raw.phase === 'fest-start' || raw.phase === 'fest-plan' || raw.phase === 'fest-end' || raw.phase === 'fest-week') {
+  if (raw.phase === 'fest-start' || raw.phase === 'fest-plan' || raw.phase === 'fest-end' || raw.phase === 'fest-week' || raw.phase === 'fest-month') {
     raw.fest = Object.assign(emptyFest(), raw.fest || {});
     if (!Array.isArray(raw.fest.made)) raw.fest.made = [];
+    if (!Array.isArray(raw.fest.monthMade)) raw.fest.monthMade = [];
     if (raw.fest.visit == null) raw.fest.visit = 'none';
+    if (raw.phase === 'fest-month' && !raw.fest.aim) {
+      const resolved = resolveAim(raw.fest);
+      raw.fest.aim = resolved.aim;
+      raw.fest.aimFrom = resolved.from;
+    }
   }
   return raw;
 }
@@ -1312,7 +1657,7 @@ function showTitle() {
   try { hasSave = !!localStorage.getItem(KEY); } catch (e) { /* ignore */ }
   overlay(
     '<h1>SPARK!E</h1><p class="sub">董事长模拟 · 原型 v0.2</p>' +
-    '<p>你是一家刚起步的数字艺术工作室的老板:一个人、几万块钱、一堆想法。<br>一年四个季度。每个季度先遇到一件事,再安排时间。<br>现金、声誉和作品都达标,年底就能开张 F\'est Vie,并玩开张后的第一周。</p>' +
+    '<p>你是一家刚起步的数字艺术工作室的老板:一个人、几万块钱、一堆想法。<br>一年四个季度。每个季度先遇到一件事,再安排时间。<br>现金、声誉和作品都达标,年底就能开张 F\'est Vie,玩过开张后的第一周,再过第一个月末。</p>' +
     '<h2>难度</h2>' +
     `<button class="big ${pickedMode === 'easy' ? 'sel' : ''}" data-mode="easy">轻松</button>` +
     `<button class="big ${pickedMode === 'real' ? 'sel' : ''}" data-mode="real">真实</button>` +
@@ -1348,13 +1693,25 @@ $('overlay').addEventListener('click', (e) => {
 });
 
 async function run(resume) {
-  let skipStart = resume && (S.phase === 'plan' || S.phase === 'fest-plan' || S.phase === 'fest-week');
+  let skipStart = resume && (S.phase === 'plan' || S.phase === 'fest-plan' || S.phase === 'fest-week' || S.phase === 'fest-month');
   for (;;) {
     if (S.phase === 'fest-end') { await finish('fest'); return; }
+    if (S.phase === 'fest-month') {
+      if (!skipStart) await openMonth();
+      skipStart = false;
+      await monthPlan();
+      await settleMonth();
+      await finish('fest');
+      return;
+    }
     if (S.phase === 'fest-week') {
       if (!skipStart) await openWeek();
       skipStart = false;
       await weekPlan();
+      if (S.fest && S.fest.broke) { await finish('fest'); return; }
+      await openMonth();
+      await monthPlan();
+      await settleMonth();
       await finish('fest');
       return;
     }
@@ -1369,6 +1726,10 @@ async function run(resume) {
       }
       await openWeek();
       await weekPlan();
+      if (S.fest && S.fest.broke) { await finish('fest'); return; }
+      await openMonth();
+      await monthPlan();
+      await settleMonth();
       await finish('fest');
       return;
     }
