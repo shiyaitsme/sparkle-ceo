@@ -3,5 +3,8 @@
   "compatibility_date": "2026-11-17",
   "assets": {
     "directory": "./public"
-  }
+  },
+  // Pull-request builds run `wrangler preview`, which refuses to start without this block.
+  // It can stay empty: assets and compatibility stay on the top level.
+  "previews": {}
 }
