@@ -1,13 +1,18 @@
 'use strict';
-/* SPARK!E 董事长模拟 · 原型 v0.1
+/* SPARK!E 董事长模拟 · 原型 v0.2
  * 纯前端,无依赖。双击 index.html 或用任意静态服务器打开。
- * 规则全部由代码计算,没有接任何 API。 */
+ * 规则全部由代码计算,没有接任何 API。
+ * 2027 四个季度达标后,进入可玩的 F'est Vie 开张季。 */
 
 const KEY = 'spark_ceo_v1';
 const FIXED = 5000;        // 每季固定支出:工位、软件、云算力、你自己的生活补贴
 const ASSIST = 4000;       // 助理每季费用
 const BASE_TIME = 10;      // 每季基础时间点
 const GOAL = { cash: 40000, rep: 15, works: 4 };
+const FEST_TIME = 8;       // 开张季基础时间点。助理和换机加成照算
+const FEST_FEE = 1500;     // 开张季结算杂费
+const PRODUCT_COST = 800;
+const POPUP_COST = 3000;
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -34,7 +39,10 @@ function newState(mode) {
   };
 }
 const real = () => S.mode === 'real';
-const maxTime = () => BASE_TIME + (S.assistant ? 2 : 0) + S.boost;
+const maxTime = () => BASE_TIME + (S.assistant ? 2 : 0) + (S.boost || 0);
+const festTime = () => FEST_TIME + (S.assistant ? 2 : 0) + (S.boost || 0);
+const inFest = () => !!(S && (S.phase === 'fest-start' || S.phase === 'fest-plan' || S.phase === 'fest-end'));
+const goalsMet = () => S.cash >= GOAL.cash && S.rep >= GOAL.rep && S.works >= GOAL.works;
 const useTime = (n) => { S.time = Math.max(0, S.time - n); };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } };
 const clearSave = () => { try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ } };
@@ -61,11 +69,17 @@ function drawScene() {
   const r = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
   const q = S ? clamp(S.quarter - 1, 0, 3) : 0;
   const works = S ? S.works : 1;
+  const fest = inFest();
 
-  // wall with dither
-  r('#d8a0c4', 0, 0, 130, 44);
-  for (let y = 0; y < 44; y += 2) for (let x = (y / 2) % 2 * 2; x < 130; x += 4) r('#cf96ba', x, y, 1, 1);
-  r('#8a5a8a', 0, 43, 130, 2);
+  // wall with dither. F'est Vie warms the room up.
+  if (fest) {
+    r('#f2d2c0', 0, 0, 130, 44);
+    for (let y = 0; y < 44; y += 2) for (let x = (y / 2) % 2 * 2; x < 130; x += 4) r('#e7c2ae', x, y, 1, 1);
+  } else {
+    r('#d8a0c4', 0, 0, 130, 44);
+    for (let y = 0; y < 44; y += 2) for (let x = (y / 2) % 2 * 2; x < 130; x += 4) r('#cf96ba', x, y, 1, 1);
+  }
+  r(fest ? '#8a5a62' : '#8a5a8a', 0, 43, 130, 2);
   // floor + carpet
   r('#6a3e72', 0, 45, 130, 17);
   for (let y = 46; y < 62; y += 3) r('#5e3466', 0, y, 130, 1);
@@ -74,13 +88,18 @@ function drawScene() {
 
   // window + night sky + skyline
   r('#2a1840', 78, 2, 48, 36);
-  const sky = SKY[q];
+  const sky = fest ? ['#4a2040', '#c45a58', '#f6c090'] : SKY[q];
   r(sky[0], 80, 4, 44, 11);
   r(sky[1], 80, 15, 44, 11);
   r(sky[2], 80, 26, 44, 10);
   for (let x = 80; x < 124; x += 2) { r(sky[1], x, 14, 1, 1); r(sky[2], x + 1, 25, 1, 1); }
-  r('#fff8d0', 116, 8, 3, 3);
-  [[84, 6], [92, 9], [100, 5], [108, 11]].forEach(([x, y]) => r('#ffffff', x, y, 1, 1));
+  if (fest) {
+    r('#ffe7a8', 108, 16, 7, 7);
+    r('#fff6d0', 110, 18, 3, 3);
+  } else {
+    r('#fff8d0', 116, 8, 3, 3);
+    [[84, 6], [92, 9], [100, 5], [108, 11]].forEach(([x, y]) => r('#ffffff', x, y, 1, 1));
+  }
   CITY.forEach(([ox, h], i) => {
     const w = i % 2 ? 6 : 5;
     r('#1a1030', 80 + ox, 36 - h, w, h);
@@ -118,6 +137,20 @@ function drawScene() {
   // chair
   r('#b84a80', 30, 41, 14, 3); r('#b84a80', 31, 36, 3, 6); r('#6a2a58', 36, 44, 2, 3);
 
+  // F'est Vie: a sign on the glass, and goods on the desk as they get made
+  if (fest) {
+    r('#2a1840', 84, 28, 16, 7);
+    r('#f8e6a0', 85, 29, 14, 5);
+    r('#2a1840', 87, 30, 1, 3); r('#2a1840', 87, 30, 3, 1); r('#2a1840', 87, 31, 2, 1);
+    r('#2a1840', 92, 30, 1, 3); r('#2a1840', 95, 30, 1, 3); r('#2a1840', 92, 30, 4, 1);
+    const n = Math.min((S.fest && S.fest.products) || 0, 3);
+    ['#e86aa0', '#58c8e8', '#f8d860'].slice(0, n).forEach((cap, i) => {
+      const x = 58 + i * 5;
+      r('#f7efe4', x, 29, 3, 5);
+      r(cap, x, 28, 3, 2);
+    });
+  }
+
   // assistant
   if (S && S.assistant) {
     r('#4a3a2a', 60, 24, 4, 2); r('#f4d0b8', 60, 26, 4, 4); r('#58c8e8', 59, 30, 6, 4);
@@ -134,6 +167,7 @@ const PORT = {
   curator: { hair: '#5a3a8a', skin: '#f8d8c0', cloth: '#e8e0f0', bg: '#8a4a78', style: 'bob' },
   friend:  { hair: '#7a4a2a', skin: '#f4d0b0', cloth: '#f8d860', bg: '#4a8a78', style: 'short' },
   brand:   { hair: '#d88a3a', skin: '#f8d8c0', cloth: '#e86aa0', bg: '#5a4a98', style: 'bob', glasses: true },
+  buyer:   { hair: '#2f6a52', skin: '#f6d2b4', cloth: '#f4e2c8', bg: '#8d5a48', style: 'bob' },
 };
 const SPK = {
   narr:    { name: '旁白', kind: 'cat' },
@@ -142,6 +176,7 @@ const SPK = {
   curator: { name: '策展人', kind: 'curator' },
   friend:  { name: '朋友', kind: 'friend' },
   brand:   { name: '品牌方', kind: 'brand' },
+  buyer:   { name: '买手 · 裴', kind: 'buyer' },
 };
 
 function drawPortrait(kind) {
@@ -187,21 +222,33 @@ function drawPortrait(kind) {
 function renderStats() {
   if (!S) return;
   const rows = [
-    ['日期', `${S.year} 第${S.quarter}季`, ''],
+    ['日期', inFest() ? 'F\'est Vie' : `${S.year} 第${S.quarter}季`, ''],
     ['现金', yen(S.cash), S.cash < 5000 ? 'warn' : ''],
     ['声誉', S.rep, ''],
-    ['时间', `${S.time} / ${maxTime()}`, ''],
+    ['时间', inFest() ? `${S.time} / ${festTime()}` : `${S.time} / ${maxTime()}`, ''],
     ['安全垫', yen(S.buffer), ''],
     ['作品', S.works, ''],
   ];
-  rows.push(S.debt > 0 ? ['个人债务', yen(S.debt), 'warn'] : ['商单', S.gigs, '']);
+  if (S.debt > 0) rows.push(['个人债务', yen(S.debt), 'warn']);
+  else if (inFest()) rows.push(['单品', S.fest ? S.fest.products : 0, '']);
+  else rows.push(['商单', S.gigs, '']);
   $('stats').innerHTML = rows.map(([a, b, c]) => `<div class="row ${c}"><span>${a}</span><b>${b}</b></div>`).join('');
 
-  const g = (label, v, goal, fmt) => `${label} ${fmt(v)}/${fmt(goal)}${v >= goal ? '(达成)' : ''}`;
-  $('hint').textContent =
-    `今年目标:${g('现金', S.cash, GOAL.cash, yen)} · ${g('声誉', S.rep, GOAL.rep, String)} · ${g('作品', S.works, GOAL.works, String)}。全部达成就解锁下一条业务线。(${real() ? '真实' : '轻松'}模式)`;
+  if (inFest()) {
+    $('hint').textContent =
+      `F'est Vie 开张季:做出单品、办一场快闪,或谈成联名,这条线就算开了。结算时扣杂费 ${yen(FEST_FEE)}。(${real() ? '真实' : '轻松'}模式)`;
+  } else {
+    const g = (label, v, goal, fmt) => `${label} ${fmt(v)}/${fmt(goal)}${v >= goal ? '(达成)' : ''}`;
+    $('hint').textContent =
+      `今年目标:${g('现金', S.cash, GOAL.cash, yen)} · ${g('声誉', S.rep, GOAL.rep, String)} · ${g('作品', S.works, GOAL.works, String)}。全部达成,年底开张 F'est\u00a0Vie。(${real() ? '真实' : '轻松'}模式)`;
+  }
 }
-function renderAll() { renderStats(); drawScene(); }
+function renderAll() {
+  renderStats();
+  drawScene();
+  syncCmdFace();
+  $('stage').classList.toggle('fest', inFest());
+}
 
 function setSpeaker(who, name) {
   const info = SPK[who] || SPK.narr;
@@ -218,6 +265,7 @@ function say(who, text, name) {
   renderAll();
   setSpeaker(who, name);
   $('choices').innerHTML = '';
+  $('text').classList.remove('compact');
   showNext(false);
   return new Promise((resolve) => {
     const el = $('text');
@@ -239,6 +287,7 @@ function setPrompt(text) {
   advanceFn = null;
   showNext(false);
   $('choices').innerHTML = '';
+  $('text').classList.remove('compact');
   $('text').textContent = text;
 }
 
@@ -277,10 +326,20 @@ document.addEventListener('keydown', (e) => {
 /* ---- commands ---- */
 let cmdResolve = null;
 function updateCmds(on) {
+  syncCmdFace();
+  const fest = inFest();
   document.querySelectorAll('.cmd').forEach((b) => {
     const c = b.dataset.cmd;
     if (c === 'restart') { b.disabled = false; return; }
     if (!on || !S) { b.disabled = true; return; }
+    if (fest) {
+      const f = S.fest || emptyFest();
+      if (c === 'gig') b.disabled = S.time < 3 || S.cash < PRODUCT_COST;
+      else if (c === 'work') b.disabled = S.time < 4 || S.cash < POPUP_COST || f.popups > 0;
+      else if (c === 'apply') b.disabled = S.time < 2 || f.collab !== 'none';
+      else b.disabled = false;
+      return;
+    }
     if (c === 'gig' || c === 'work') b.disabled = S.time < 3;
     else if (c === 'apply') b.disabled = S.time < 2 || S.applied;
     else b.disabled = false;
@@ -306,9 +365,47 @@ const ICONS = {
   end:     ['##......', '####....', '######..', '########', '########', '######..', '####....', '##......'],
   restart: ['..####..', '.#....#.', '#.....##', '#....###', '#.......', '.#.....#', '..#####.', '........'],
 };
-function drawIcons() {
+const ICONS_FEST = {
+  gig:     ['...##...', '..#..#..', '..#..#..', '..####..', '..#..#..', '..#..#..', '..####..', '........'],
+  work:    ['...##...', '..####..', '.######.', '########', '##....##', '##....##', '##....##', '########'],
+  apply:   ['##....##', '##....##', '##.#..##', '##.##.##', '##..#.##', '##....##', '##....##', '##....##'],
+};
+const CMD_FACE = {
+  year: {
+    gig: ['接商单', '3 时间'],
+    work: ['做自己的作品', '3 时间'],
+    apply: ['投展览/基金', '2 时间'],
+    end: ['结束本季度', '进入结算'],
+  },
+  fest: {
+    gig: ['做生活单品', '3 时间'],
+    work: ['布置快闪', '4 时间'],
+    apply: ['谈联名', '2 时间'],
+    end: ['结束开张季', '进入结算'],
+  },
+};
+function syncCmdFace() {
+  const fest = inFest();
+  const face = fest ? CMD_FACE.fest : CMD_FACE.year;
   document.querySelectorAll('.cmd').forEach((b) => {
-    const rows = ICONS[b.dataset.cmd];
+    const pair = face[b.dataset.cmd];
+    if (!pair) return;
+    let sub = pair[1];
+    if (fest && S && S.fest) {
+      if (b.dataset.cmd === 'work' && S.fest.popups > 0) sub = '本季已办';
+      if (b.dataset.cmd === 'apply' && S.fest.collab !== 'none') sub = '本季已谈';
+    }
+    const lb = b.querySelector('.lb');
+    const subEl = b.querySelector('.sub');
+    if (lb) lb.textContent = pair[0];
+    if (subEl) subEl.textContent = sub;
+  });
+  drawIcons();
+}
+function drawIcons() {
+  const set = Object.assign({}, ICONS, inFest() ? ICONS_FEST : null);
+  document.querySelectorAll('.cmd').forEach((b) => {
+    const rows = set[b.dataset.cmd];
     const holder = b.querySelector('.ico');
     if (!rows || !holder) return;
     const cv = document.createElement('canvas');
@@ -362,7 +459,8 @@ async function showLedger() {
     `现金 ${yen(S.cash)}  ·  个人安全垫 ${yen(S.buffer)}${S.debt ? `  ·  个人债务 ${yen(S.debt)}` : ''}\n` +
     `待到账 ${yen(pend)}\n` +
     `每季固定支出 ${yen(fixed)}${interest ? `,另有利息 ${yen(interest)}` : ''}\n` +
-    `商单 ${S.gigs} 个 · 自己的作品 ${S.works} 件 · 买断版权 ${S.soldIP} 次`);
+    `商单 ${S.gigs} 个 · 自己的作品 ${S.works} 件 · 买断版权 ${S.soldIP} 次` +
+    (inFest() && S.fest ? `\nF'est Vie 单品 ${S.fest.products} 件 · 进账 ${yen(S.fest.sales)}` : ''));
 }
 
 /* ====================================================== events */
@@ -523,7 +621,7 @@ async function runEvent(id) {
 async function startQuarter() {
   if (S.quarter === 1 && S.log.length === 0) {
     await say('narr', '2027 年 1 月。SPARK!E 还只有你一个人,一台笔记本,和一些没做完的想法。');
-    await say('narr', `今年的目标:现金 ≥ ${yen(GOAL.cash)}、声誉 ≥ ${GOAL.rep}、作品 ≥ ${GOAL.works}。做到就能解锁下一条业务线。`);
+    await say('narr', `今年的目标:现金 ≥ ${yen(GOAL.cash)}、声誉 ≥ ${GOAL.rep}、作品 ≥ ${GOAL.works}。做到就能在年底开张 F'est Vie。`);
     await say('narr', real()
       ? '真实模式:钱不够时会动用你的个人安全垫;贷款需要你个人担保。公司可以倒,但别让债落到自己头上。'
       : '轻松模式:现金不会见底,没有个人担保。慢慢看故事就好。');
@@ -587,6 +685,274 @@ async function settle() {
   return null;
 }
 
+/* ====================================================== F'est Vie opening season */
+const PRODUCT_TITLES = {
+  pure: ['变色玻璃小灯', '一版窗边画', '素色亚麻桌旗'],
+  steady: ['雨停之前 · 香氛', '编号陶瓷杯', '门把小铃'],
+  cash: ['三色香薰蜡烛', '图案帆布袋', '明信片一组'],
+};
+
+function emptyFest() {
+  return { products: 0, popups: 0, collab: 'none', stance: null, sales: 0, made: [], broke: false };
+}
+
+function beginFest() {
+  S.line = 'fest';
+  S.phase = 'fest-start';
+  S.time = festTime();
+  S.fest = emptyFest();
+  save();
+}
+
+function takeProductTitle() {
+  const pool = PRODUCT_TITLES[S.fest.stance] || PRODUCT_TITLES.steady;
+  const left = pool.filter((t) => !S.fest.made.includes(t));
+  return pick(left.length ? left : pool);
+}
+
+function collabChance() {
+  const f = S.fest;
+  let p = 0.22 + f.products * 0.16 + Math.min(S.rep, 30) * 0.008;
+  if (f.stance === 'pure') p -= 0.06;
+  if (f.stance === 'cash') p += 0.14;
+  return clamp(p, 0.18, 0.86);
+}
+
+async function startFest() {
+  if (!S.fest) S.fest = emptyFest();
+  await say('narr', '2027 年四个季度都走完了。现金、声誉、作品,三条都过了线。');
+  await say('narr', 'SPARK!E 还在这间屋子里。敲门的人说,想谈下一条业务线。');
+  await say('buyer', '我做生活器物的选品。你的画面,我想让它们住进别人家里。', '买手 · 裴');
+  await say('buyer', '名字我写好了:F\'est Vie。生活美学部。不是再接一单发布会。', '买手 · 裴');
+  await say('buyer', '开张季的时间要另算,基础 8 个点。做单品、办快闪,或者去谈联名。', '买手 · 裴');
+  await say('buyer', `季末有一笔 ${yen(FEST_FEE)} 的杂费,是场地和打样的零头。`, '买手 · 裴');
+  const stanceOpts = [
+    { label: '只做自己喜欢的', hint: '卖得慢,声誉涨得快,联名更挑' },
+    { label: '好卖,也耐看', hint: '回款和样子都留一点' },
+    { label: '先做能回款的', hint: '卖得快,样子普通,联名更好谈' },
+  ];
+  const i = await choose('buyer', '第一件东西,你想怎么定调?', stanceOpts, '买手 · 裴');
+  S.fest.stance = ['pure', 'steady', 'cash'][i];
+  S.log.push(`F'est Vie · 定调:${stanceOpts[i].label}`);
+  const follow = [
+    '裴点了点头。这一季别做讨好货架的东西。',
+    '裴说,这样最适合第一季:好看,也有人愿意付钱。',
+    '裴没反对。她说回款能让这条线活过第一季,颜色的事以后再拧。',
+  ][i];
+  await say('narr', follow);
+  const total = festTime();
+  if (S.assistant && S.boost) {
+    await say('narr', `阿宁还在,新机器也在。开张季一共 ${total} 个时间点,三件事排得下。`);
+  } else if (S.assistant) {
+    await say('narr', `阿宁说他可以留下来搬货。开张季一共 ${total} 个时间点。`);
+  } else if (S.boost) {
+    await say('narr', `新机器这里也能用。开张季一共 ${total} 个时间点。`);
+  } else {
+    await say('narr', '就你一个人,8 个时间点。三件事里,总有一件要放到以后。');
+  }
+  S.phase = 'fest-plan';
+  S.time = total;
+  save();
+}
+
+async function doFestProduct() {
+  useTime(3);
+  S.cash -= PRODUCT_COST;
+  const title = takeProductTitle();
+  const stance = S.fest.stance;
+  S.fest.products++;
+  S.fest.made.push(title);
+  const repGain = stance === 'pure' ? 2 : stance === 'cash' ? 0 : 1;
+  S.rep += repGain;
+  const saleP = stance === 'pure' ? 0.45 : stance === 'cash' ? 0.82 : 0.64;
+  let sale = 0;
+  if (chance(saleP)) {
+    const range = stance === 'pure' ? [15, 30] : stance === 'cash' ? [30, 50] : [20, 40];
+    sale = rnd(range[0], range[1]) * 100;
+    S.cash += sale;
+    S.fest.sales += sale;
+  }
+  S.log.push(`F'est Vie · 单品:「${title}」`);
+  const repText = repGain ? `,声誉 +${repGain}` : ',声誉没变';
+  if (sale) {
+    await say('narr', `你做出了「${title}」。材料费 ${yen(PRODUCT_COST)}。当天卖掉,收回 ${yen(sale)}${repText}。`);
+  } else if (stance === 'cash') {
+    await say('narr', `你做出了「${title}」。材料费 ${yen(PRODUCT_COST)}。样子比较普通,暂时没人买${repText}。`);
+  } else {
+    await say('narr', `你做出了「${title}」。材料费 ${yen(PRODUCT_COST)}。先放在架子上,还没有人买${repText}。`);
+  }
+}
+
+async function doFestPopup() {
+  useTime(4);
+  S.cash -= POPUP_COST;
+  const f = S.fest;
+  f.popups++;
+  let pay;
+  let repGain;
+  if (f.products <= 0) {
+    pay = rnd(8, 15) * 100;
+    repGain = 1;
+  } else {
+    pay = rnd(22, 36) * 100 + f.products * 1000;
+    if (f.stance === 'pure') pay = Math.round(pay * 0.8);
+    if (f.stance === 'cash') pay += 800;
+    repGain = f.stance === 'pure' ? 3 : 2;
+  }
+  S.cash += pay;
+  f.sales += pay;
+  S.rep += repGain;
+  S.log.push('F\'est Vie · 快闪');
+  if (f.products <= 0) {
+    await say('narr', `快闪摆在商场角落,场地费 ${yen(POPUP_COST)}。桌上几乎没有货,只卖了 ${yen(pay)}。声誉 +${repGain}。`);
+  } else {
+    await say('narr', `快闪摆在商场角落,场地费 ${yen(POPUP_COST)}。来的人拿起了你的东西,现场卖了 ${yen(pay)}。声誉 +${repGain}。`);
+  }
+}
+
+async function doFestCollab() {
+  useTime(2);
+  const p = collabChance();
+  const pct = Math.round(p * 100);
+  const stance = S.fest.stance;
+  if (!chance(p)) {
+    S.fest.collab = 'fail';
+    S.log.push('F\'est Vie · 联名:没谈成');
+    await say('narr', `家居品牌把样品带走了,说下一季再看。这 2 个时间点没有换成合同。(命中率约 ${pct}%)`);
+    return;
+  }
+  S.fest.collab = 'won';
+  let pay;
+  let repGain;
+  let detail;
+  if (stance === 'pure') {
+    pay = 6000; repGain = 3; detail = '他们想改配色,你没让。';
+  } else if (stance === 'cash') {
+    pay = 10000; repGain = 1; detail = '包装换成了他们的主色。';
+  } else {
+    pay = 8000; repGain = 2; detail = '包装上有你的名字,也有他们的。';
+  }
+  S.rep += repGain;
+  S.fest.sales += pay;
+  S.log.push('F\'est Vie · 联名:谈成');
+  if (real() && chance(0.3)) {
+    S.pending.push({ amount: pay, label: 'F\'est Vie 联名' });
+    await say('narr', `联名谈成了。${detail}合同 ${yen(pay)},声誉 +${repGain}。对方按月结,钱要到本季结算才进账。(命中率约 ${pct}%)`);
+  } else {
+    S.cash += pay;
+    await say('narr', `联名谈成了。${detail}合同 ${yen(pay)} 到账,声誉 +${repGain}。(命中率约 ${pct}%)`);
+  }
+}
+
+async function festPlan() {
+  for (;;) {
+    save();
+    if (S.time < 2) setPrompt('开张季的时间用完了。可以看看账本,或者结束开张季。');
+    else setPrompt(`F'est Vie 开张季,还有 ${S.time} 个时间点。\n单品 ${yen(PRODUCT_COST)} / 3 点 · 快闪 ${yen(POPUP_COST)} / 4 点,限一次 · 联名 2 点,限一次。`);
+    updateCmds(true);
+    const cmd = await waitCmd();
+    updateCmds(false);
+    if (cmd === 'ledger') { await showLedger(); continue; }
+    if (cmd === 'end') {
+      if (S.time >= 3) {
+        const i = await choose('narr', `还有 ${S.time} 个时间点没用。开张季现在就收吗?`, [
+          { label: '结束开张季' },
+          { label: '再做一点' },
+        ]);
+        if (i === 1) continue;
+      }
+      return;
+    }
+    if (cmd === 'gig') await doFestProduct();
+    else if (cmd === 'work') await doFestPopup();
+    else if (cmd === 'apply') await doFestCollab();
+  }
+}
+
+async function settleFest() {
+  const f = S.fest;
+  let react;
+  if (f.products && f.popups) react = '裴在快闪的桌子边站了一会儿。她说,这已经像一个部门了。';
+  else if (f.collab === 'won' && f.products) react = '裴看了看合同,又看了看架子。她说,货是你的,牌子可以一起用。';
+  else if (f.products) react = '裴看着架子上的东西,说,有货,这条线就成立。';
+  else if (f.popups) react = '裴说,人来过了。下次把能卖掉的东西一起带上。';
+  else if (f.collab === 'won') react = '裴说,合同比货先到。下一件东西得是你自己的。';
+  else if (f.collab === 'fail') react = '裴说,没谈成也正常。名字先留在门上。';
+  else react = '裴没催你。她把写着 F\'est Vie 的纸留在桌上,说名字可以先占着。';
+  await say('buyer', react, '买手 · 裴');
+
+  if (S.pending.length) {
+    const total = S.pending.reduce((a, p) => a + p.amount, 0);
+    const names = S.pending.map((p) => p.label).join('、');
+    S.pending = [];
+    S.cash += total;
+    await say('narr', `开张季里拖着的款项到账了:${names},共 ${yen(total)}。`);
+  }
+  S.cash -= FEST_FEE;
+  await say('narr', `开张季结算。杂费 ${yen(FEST_FEE)}。现金剩余 ${yen(S.cash)}。`);
+  if (S.cash < 0) {
+    if (real()) {
+      const take = Math.min(S.buffer, -S.cash);
+      S.buffer -= take;
+      S.cash += take;
+      if (take > 0) await say('narr', `账上的钱不够,你动用了个人安全垫 ${yen(take)}。安全垫剩余 ${yen(S.buffer)}。`);
+      if (S.cash < 0) {
+        f.broke = true;
+        await say('narr', '安全垫也用完了。F\'est Vie 的牌子还在,账上是空的。');
+      }
+    } else {
+      const gap = -S.cash;
+      S.cash = 0;
+      await say('narr', `(轻松模式)现金见底了,有人悄悄补上了 ${yen(gap)} 的缺口。`);
+    }
+  }
+  S.phase = 'fest-end';
+}
+
+function festCopy() {
+  const f = S.fest || emptyFest();
+  const stanceLine = {
+    pure: '这一季你只做自己喜欢的。',
+    steady: '这一季你走了好卖也耐看的中间。',
+    cash: '这一季你先保回款。',
+  }[f.stance] || '';
+  const bits = [];
+  if (f.made.length) bits.push(`做出了${f.made.map((t) => `「${t}」`).join('、')}`);
+  if (f.popups) bits.push(f.products ? '快闪上有人把东西拿起来看' : '快闪摆过,货还不多');
+  if (f.collab === 'won') bits.push('联名合同落了笔');
+  else if (f.collab === 'fail') bits.push('联名没有谈成');
+  const done = bits.length ? `${bits.join('。')}。` : '';
+  const collabLabel = f.collab === 'won' ? '谈成' : f.collab === 'fail' ? '没谈成' : '没谈';
+  const extra =
+    '<h2>F\'est Vie</h2><p class="ok">生活美学部 · 已开张</p>' +
+    `<p class="sub">单品 ${f.products} 件 · 快闪 ${f.popups ? '办过' : '没办'} · 联名 ${collabLabel} · 开张季进账 ${yen(f.sales)}</p>`;
+  if (f.broke) {
+    return {
+      cls: 'bad',
+      title: '牌子在,现金空了',
+      body: `${stanceLine}F'est Vie 已经挂上门,可开张季把现金和安全垫都花完了。${done}线是开了,下一步得先把账补上。`,
+      extra,
+    };
+  }
+  if (!f.made.length && !f.popups && f.collab !== 'won') {
+    return {
+      cls: 'ok',
+      title: 'F\'est Vie 挂上了门',
+      body: `${stanceLine}开张季的时间你几乎没拿来做货。裴还是把部门的名字留在门上:货可以以后再做,线已经算开了。`,
+      extra,
+    };
+  }
+  const full = f.products > 0 && f.popups > 0 && f.collab === 'won';
+  return {
+    cls: 'ok',
+    title: 'F\'est Vie 开张了',
+    body: full
+      ? `${stanceLine}${done}单品、快闪、联名都落在这一季里。生活美学部不再是预告,SPARK!E 的下一条线开张了。`
+      : `${stanceLine}${done}生活美学部不再是预告。SPARK!E 的下一条线,现在开张了。`,
+    extra,
+  };
+}
+
 /* ====================================================== endings */
 function overlay(html) { const o = $('overlay'); o.innerHTML = html; o.hidden = false; o.scrollTop = 0; }
 
@@ -601,23 +967,38 @@ function summaryTable() {
     (tot ? `<p class="sub">这一年你的时间:${pct}% 用在商单上,${100 - pct}% 用在自己的作品上。</p>` : '');
 }
 
+function hydrate(raw) {
+  if (!raw || typeof raw !== 'object' || !raw.mode) return null;
+  if (!Array.isArray(raw.pending)) raw.pending = [];
+  if (!Array.isArray(raw.log)) raw.log = [];
+  if (!Array.isArray(raw.seen)) raw.seen = [];
+  if (raw.phase === 'fest-start' || raw.phase === 'fest-plan' || raw.phase === 'fest-end') {
+    raw.fest = Object.assign(emptyFest(), raw.fest || {});
+    if (!Array.isArray(raw.fest.made)) raw.fest.made = [];
+  }
+  return raw;
+}
+
 async function finish(kind) {
   let title; let body; let cls = 'ok'; let extra = '';
-  S.pending.forEach((p) => { S.cash += p.amount; }); S.pending = [];
-
-  if (kind === 'bankrupt') {
-    if (S.debt > 0) kind = 'debt';
-  } else {
-    if (S.debt > 0) {
+  if (kind === 'yearend' || kind === 'bankrupt') {
+    S.pending.forEach((p) => { S.cash += p.amount; }); S.pending = [];
+    if (kind === 'bankrupt') {
+      if (S.debt > 0) kind = 'debt';
+    } else if (S.debt > 0) {
       let owe = S.debt;
       const fromCash = Math.min(S.cash, owe); S.cash -= fromCash; owe -= fromCash;
       const fromBuf = Math.min(S.buffer, owe); S.buffer -= fromBuf; owe -= fromBuf;
       S.debt = owe;
       if (owe > 0) kind = 'debt';
     }
+    if (kind === 'yearend' && goalsMet()) return 'fest';
   }
 
-  if (kind === 'debt') {
+  if (kind === 'fest') {
+    const fest = festCopy();
+    title = fest.title; body = fest.body; cls = fest.cls; extra = fest.extra;
+  } else if (kind === 'debt') {
     cls = 'bad';
     title = '公司倒了,债留给了你';
     body = `现金和安全垫都用完了,担保的贷款还挂在你名下:个人债务 ${yen(Math.max(S.debt, 0) + Math.max(-S.cash, 0))}。<br>公司可以倒,但这笔债不该落在你身上。下次试试缩小版方案,或者先不贷款。`;
@@ -625,26 +1006,24 @@ async function finish(kind) {
     cls = 'bad';
     title = '公司关门了';
     body = '现金和安全垫都用完了。但你没有欠任何个人债务,账是清的。你手里还有作品、经验和一份明白账,可以重新开始。';
-  } else if (S.cash >= GOAL.cash && S.rep >= GOAL.rep && S.works >= GOAL.works) {
-    title = 'SPARK!E 站稳了';
-    body = '一年下来,现金、声誉和作品都够了。F\'est Vie(生活方式线)解锁了,稳定现金流的那一层,下一版开放。';
-    extra = '<h2>已解锁</h2><p class="ok">F\'est Vie · Living Aesthetic Division(下一版开放)</p>';
   } else if (S.works >= 4 && S.gigs <= 2) {
     title = '有作品,没现金的艺术家';
-    body = '你把时间都给了自己的作品,声誉在涨,账上不宽裕。再多一两个稳定来源,就能撑得更久。';
+    body = '你把时间都给了自己的作品,声誉在涨,账上不宽裕。现金再稳一些,就能开 F\'est Vie。';
   } else if (S.gigs >= S.works * 2) {
     title = '稳稳的接单工作室';
-    body = '你活得不错,账也好看。这一年的时间大多用在商单上,自己的作品还不多。作品和声誉再多一些,就能解锁下一条业务线。';
+    body = '你活得不错,账也好看。这一年的时间大多用在商单上,自己的作品还不多。作品和声誉再多一些,年底才能开张 F\'est Vie。';
   } else {
     title = '活下来了';
-    body = '这一年没出大事,也没有大突破。离解锁下一条业务线还差一点。';
+    body = '这一年没出大事,也没有大突破。离开张 F\'est Vie 还差一点。';
   }
 
-  const logHtml = S.log.length ? `<h2>这一年你做过的决定</h2><div class="log">${S.log.map(esc).join('<br>')}</div>` : '';
+  const logHead = kind === 'fest' ? '你做过的决定' : '这一年你做过的决定';
+  const logHtml = S.log.length ? `<h2>${logHead}</h2><div class="log">${S.log.map(esc).join('<br>')}</div>` : '';
   clearSave();
   overlay(
     `<h1 class="${cls === 'bad' ? 'bad' : ''}">${title}</h1><p>${body}</p>${extra}<h2>最终状态</h2>${summaryTable()}${logHtml}` +
     '<p><button class="big" data-act="again">再来一局</button><button class="big" data-act="title">回到标题</button></p>');
+  return 'done';
 }
 
 /* ====================================================== title + boot */
@@ -657,8 +1036,8 @@ function showTitle() {
   let hasSave = false;
   try { hasSave = !!localStorage.getItem(KEY); } catch (e) { /* ignore */ }
   overlay(
-    '<h1>SPARK!E</h1><p class="sub">董事长模拟 · 原型 v0.1</p>' +
-    '<p>你是一家刚起步的数字艺术工作室的老板:一个人、几万块钱、一堆想法。<br>一年四个季度。每个季度先遇到一件事,再安排时间。</p>' +
+    '<h1>SPARK!E</h1><p class="sub">董事长模拟 · 原型 v0.2</p>' +
+    '<p>你是一家刚起步的数字艺术工作室的老板:一个人、几万块钱、一堆想法。<br>一年四个季度。每个季度先遇到一件事,再安排时间。<br>现金、声誉和作品都达标,年底就能开张 F\'est Vie。</p>' +
     '<h2>难度</h2>' +
     `<button class="big ${pickedMode === 'easy' ? 'sel' : ''}" data-mode="easy">轻松</button>` +
     `<button class="big ${pickedMode === 'real' ? 'sel' : ''}" data-mode="real">真实</button>` +
@@ -681,21 +1060,51 @@ $('overlay').addEventListener('click', (e) => {
   const act = t.dataset.act;
   if (act === 'start') { S = newState(pickedMode); $('overlay').hidden = true; run(false); }
   else if (act === 'continue') {
-    try { S = JSON.parse(localStorage.getItem(KEY)); } catch (err) { S = null; }
+    try { S = hydrate(JSON.parse(localStorage.getItem(KEY))); } catch (err) { S = null; }
     if (!S) { showTitle(); return; }
     $('overlay').hidden = true; run(true);
   } else if (act === 'again') { S = newState(S ? S.mode : pickedMode); $('overlay').hidden = true; run(false); }
-  else if (act === 'title') { S = null; showTitle(); }
+  else if (act === 'title') {
+    S = null;
+    $('stage').classList.remove('fest');
+    syncCmdFace();
+    showTitle();
+  }
 });
 
 async function run(resume) {
-  let skipStart = resume && S.phase === 'plan';
+  let skipStart = resume && (S.phase === 'plan' || S.phase === 'fest-plan');
   for (;;) {
+    if (S.phase === 'fest-end') { await finish('fest'); return; }
+    if (S.phase === 'fest-start' || S.phase === 'fest-plan') {
+      if (!skipStart) await startFest();
+      skipStart = false;
+      await festPlan();
+      await settleFest();
+      await finish('fest');
+      return;
+    }
     if (!skipStart) await startQuarter();
     skipStart = false;
     await planPhase();
     const r = await settle();
-    if (r === 'bankrupt' || r === 'yearend') { await finish(r); return; }
+    if (r === 'bankrupt' || r === 'yearend') {
+      const due = (S.pending || []).map((p) => ({ amount: p.amount, label: p.label }));
+      const debtBefore = S.debt;
+      const out = await finish(r);
+      if (out === 'fest') {
+        if (due.length) {
+          const total = due.reduce((a, p) => a + p.amount, 0);
+          await say('narr', `这一年还没到的款项,在开张前进了账:${due.map((p) => p.label).join('、')},共 ${yen(total)}。`);
+        }
+        if (debtBefore > 0 && S.debt === 0) {
+          await say('narr', `担保的贷款已经还清。现在现金 ${yen(S.cash)},可以开下一条线了。`);
+        }
+        beginFest();
+        continue;
+      }
+      return;
+    }
   }
 }
 
